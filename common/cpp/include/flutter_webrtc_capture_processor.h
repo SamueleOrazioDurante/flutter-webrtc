@@ -1,0 +1,43 @@
+#ifndef FLUTTER_WEBRTC_CAPTURE_PROCESSOR_H_
+#define FLUTTER_WEBRTC_CAPTURE_PROCESSOR_H_
+
+#include <stdint.h>
+
+// Optional external capture post-processing: libwebrtc's audio processing
+// module runs the handler on every captured frame, before the encoder.
+//
+// The handler runs on the audio thread once per 10 ms frame and must not
+// allocate, lock or block. `samples` is one deinterleaved plane (float S16),
+// valid for `num_frames`, and is encoded as soon as the handler returns.
+
+#ifdef __cplusplus
+namespace libwebrtc {
+class RTCAudioProcessing;
+}
+
+namespace flutter_webrtc_plugin {
+// Internal: called by FlutterWebRTCBase when it creates the audio processing
+// module.
+void FlutterCaptureProcessorAttach(libwebrtc::RTCAudioProcessing* module);
+}  // namespace flutter_webrtc_plugin
+
+extern "C" {
+#endif
+
+typedef void (*flutter_webrtc_capture_handler_fn)(float* samples,
+                                                  int32_t num_frames,
+                                                  int32_t sample_rate_hz,
+                                                  void* user_data);
+
+// Registers `handler`; NULL removes the node. Returns 0 when installed, 1 when
+// stored for the first peer connection, -1 when the platform has no hook and -2
+// when libwebrtc's audio processing module could not be reached.
+int32_t flutter_webrtc_set_capture_handler(
+    flutter_webrtc_capture_handler_fn handler,
+    void* user_data);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif  // FLUTTER_WEBRTC_CAPTURE_PROCESSOR_H_

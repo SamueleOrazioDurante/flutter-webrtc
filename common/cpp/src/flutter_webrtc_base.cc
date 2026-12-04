@@ -1,5 +1,7 @@
 #include "flutter_webrtc_base.h"
 
+#include "flutter_webrtc_capture_processor.h"
+
 #include "flutter_data_channel.h"
 #include "flutter_peerconnection.h"
 
@@ -85,6 +87,7 @@ void FlutterWebRTCBase::EnsureWebRTCInitialized(bool enable_warp,
   video_device_ = factory_->GetVideoDevice();
   desktop_device_ = factory_->GetDesktopDevice();
   audio_processing_ = factory_->GetAudioProcessing();
+  FlutterCaptureProcessorAttach(audio_processing_.get());
 
   audio_device_->OnDeviceChange([&] {
     EncodableMap info;

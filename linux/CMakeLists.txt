@@ -26,6 +26,7 @@ add_library(${PLUGIN_NAME} SHARED
   "../common/cpp/src/flutter_video_renderer.cc"
   "../common/cpp/src/flutter_screen_capture.cc"
   "../common/cpp/src/flutter_webrtc.cc"
+  "../common/cpp/src/flutter_webrtc_capture_processor.cc"
   "../common/cpp/src/flutter_webrtc_base.cc"
   "../common/cpp/src/flutter_common.cc"
   "loopback_capturer_factory.cc"
