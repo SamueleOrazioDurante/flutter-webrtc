@@ -15,6 +15,7 @@ FlutterWebRTC::FlutterWebRTC(FlutterWebRTCPlugin* plugin)
       FlutterMediaStream::FlutterMediaStream(this),
       FlutterPeerConnection::FlutterPeerConnection(this),
       FlutterScreenCapture::FlutterScreenCapture(this),
+      FlutterScreenAudio::FlutterScreenAudio(this),
       FlutterDataChannel::FlutterDataChannel(this),
       FlutterFrameCryptor::FlutterFrameCryptor(this),
       FlutterDataPacketCryptor::FlutterDataPacketCryptor(this) {}
@@ -45,6 +46,38 @@ void FlutterWebRTC::HandleMethodCall(
   // Everything below needs the factory. If the Dart side never called
   // initialize() with options, fall back to the default field trials.
   EnsureWebRTCInitialized();
+
+  // Screen-share audio: track here, capture in novyse_audio.
+  if (method_call.method_name().compare("createScreenAudioTrack") == 0) {
+    CreateScreenAudioTrack(std::move(result));
+    return;
+  }
+  if (method_call.method_name().compare("releaseScreenAudioTrack") == 0) {
+    if (!method_call.arguments()) {
+      result->Error("Bad Arguments", "Null arguments received");
+      return;
+    }
+    // Dart sends {sessionId: n}. Read with std::get_if: the plugin is built with
+    // hidden visibility, so a thrown exception would abort the application.
+    int32_t session = -1;
+    const EncodableValue& arguments = *method_call.arguments();
+    if (const auto* map = std::get_if<EncodableMap>(&arguments)) {
+      const auto it = map->find(EncodableValue("sessionId"));
+      if (it != map->end()) {
+        if (const auto* value = std::get_if<int32_t>(&it->second)) {
+          session = *value;
+        } else if (const auto* wide = std::get_if<int64_t>(&it->second)) {
+          session = static_cast<int32_t>(*wide);
+        }
+      }
+    } else if (const auto* value = std::get_if<int32_t>(&arguments)) {
+      session = *value;
+    } else if (const auto* wide = std::get_if<int64_t>(&arguments)) {
+      session = static_cast<int32_t>(*wide);
+    }
+    ReleaseScreenAudioTrack(session, std::move(result));
+    return;
+  }
 
   if (method_call.method_name().compare("createPeerConnection") == 0) {
     if (!method_call.arguments()) {

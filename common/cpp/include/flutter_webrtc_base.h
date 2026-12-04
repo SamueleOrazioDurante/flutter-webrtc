@@ -42,6 +42,7 @@ class FlutterWebRTCBase {
   friend class FlutterDataChannel;
   friend class FlutterPeerConnectionObserver;
   friend class FlutterScreenCapture;
+  friend class FlutterScreenAudio;
   friend class FlutterFrameCryptor;
   friend class FlutterDataPacketCryptor;
   enum ParseConstraintType { kMandatory, kOptional };
