@@ -2,6 +2,10 @@
 
 #include "flutter_utf8_sanitize.h"
 
+#ifdef _WIN32
+#include "microphone_capturer.h"
+#endif
+
 #define DEFAULT_WIDTH 1280
 #define DEFAULT_HEIGHT 720
 #define DEFAULT_FPS 30
@@ -31,6 +35,21 @@ std::string SanitizeDeviceIdFromVideoBuffers(const char* name, const char* guid)
 }  // namespace
 
 FlutterMediaStream::FlutterMediaStream(FlutterWebRTCBase* base) : base_(base) {
+}
+
+FlutterMediaStream::~FlutterMediaStream() {
+  StopWindowsMicrophoneCapturer();
+}
+
+void FlutterMediaStream::StopWindowsMicrophoneCapturer() {
+#ifdef _WIN32
+  if (windows_mic_capturer_) {
+    windows_mic_capturer_->Stop();
+    windows_mic_capturer_.reset();
+  }
+  windows_mic_source_ = nullptr;
+  windows_mic_track_id_.clear();
+#endif
 }
 
 void FlutterMediaStream::GetUserMedia(
@@ -211,29 +230,15 @@ void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
   // deviceId
 
   if (enable_audio) {
+    // Prefer flat deviceId (W3C) when sourceId was not set via optional list.
+    if (sourceId.empty() && !deviceId.empty()) {
+      sourceId = deviceId;
+    }
+
     char strRecordingName[256];
     char strRecordingGuid[256];
     int playout_devices = base_->audio_device_->PlayoutDevices();
     int recording_devices = base_->audio_device_->RecordingDevices();
-
-    for (uint16_t i = 0; i < recording_devices; i++) {
-      base_->audio_device_->RecordingDeviceName(i, strRecordingName,
-                                                strRecordingGuid);
-      if (sourceId != "" &&
-          sourceId ==
-              SanitizeDeviceIdFromAudioBuffers(strRecordingName,
-                                               strRecordingGuid)) {
-        base_->audio_device_->SetRecordingDevice(i);
-      }
-    }
-
-    if (sourceId == "") {
-      base_->audio_device_->RecordingDeviceName(0, strRecordingName,
-                                                strRecordingGuid);
-      sourceId = SanitizeDeviceIdFromAudioBuffers(strRecordingName,
-                                                  strRecordingGuid);
-      base_->audio_device_->SetRecordingDevice(0);
-    }
 
     char strPlayoutName[256];
     char strPlayoutGuid[256];
@@ -248,13 +253,62 @@ void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
       }
     }
 
-    scoped_refptr<RTCAudioSource> source = base_->factory_->CreateAudioSource(
-        "audio_input", RTCAudioSource::SourceType::kMicrophone, audio_options);
+    scoped_refptr<RTCAudioSource> source;
+    int reported_sample_rate = 48000;
+    bool used_windows_capturer = false;
+
+#ifdef _WIN32
+    // WASAPI custom source keeps endpoint mix format (typically 48 kHz)
+    // instead of the ADM path that often muffles outbound mic audio.
+    StopWindowsMicrophoneCapturer();
+    windows_mic_source_ = base_->factory_->CreateAudioSource(
+        "audio_input_wasapi", RTCAudioSource::SourceType::kCustom,
+        audio_options);
+    windows_mic_capturer_ = std::make_unique<MicrophoneCapturer>();
+    if (windows_mic_capturer_->Start(sourceId, windows_mic_source_)) {
+      source = windows_mic_source_;
+      sourceId = windows_mic_capturer_->device_id();
+      reported_sample_rate = windows_mic_capturer_->sample_rate();
+      used_windows_capturer = true;
+    } else {
+      StopWindowsMicrophoneCapturer();
+    }
+#endif
+
+    if (!used_windows_capturer) {
+      for (uint16_t i = 0; i < recording_devices; i++) {
+        base_->audio_device_->RecordingDeviceName(i, strRecordingName,
+                                                  strRecordingGuid);
+        if (sourceId != "" &&
+            sourceId ==
+                SanitizeDeviceIdFromAudioBuffers(strRecordingName,
+                                                 strRecordingGuid)) {
+          base_->audio_device_->SetRecordingDevice(i);
+        }
+      }
+
+      if (sourceId == "") {
+        base_->audio_device_->RecordingDeviceName(0, strRecordingName,
+                                                  strRecordingGuid);
+        sourceId = SanitizeDeviceIdFromAudioBuffers(strRecordingName,
+                                                    strRecordingGuid);
+        base_->audio_device_->SetRecordingDevice(0);
+      }
+
+      source = base_->factory_->CreateAudioSource(
+          "audio_input", RTCAudioSource::SourceType::kMicrophone,
+          audio_options);
+    }
+
     std::string uuid = base_->GenerateUUID();
     scoped_refptr<RTCAudioTrack> track =
         base_->factory_->CreateAudioTrack(source, uuid.c_str());
 
-    std::string track_id = track->id().std_string();
+#ifdef _WIN32
+    if (used_windows_capturer) {
+      windows_mic_track_id_ = track->id().std_string();
+    }
+#endif
 
     EncodableMap track_info;
     track_info[EncodableValue("id")] = EncodableValue(track->id().std_string());
@@ -275,6 +329,8 @@ void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
     settings[EncodableValue("noiseSuppression")] =
         EncodableValue(audio_options.noise_suppression);
     settings[EncodableValue("channelCount")] = EncodableValue(1);
+    settings[EncodableValue("sampleRate")] =
+        EncodableValue(reported_sample_rate);
     settings[EncodableValue("latency")] = EncodableValue(0);
     track_info[EncodableValue("settings")] = EncodableValue(settings);
 
@@ -505,6 +561,19 @@ void FlutterMediaStream::SelectAudioOutput(
 void FlutterMediaStream::SelectAudioInput(
     const std::string& device_id,
     std::unique_ptr<MethodResultProxy> result) {
+#ifdef _WIN32
+  if (windows_mic_capturer_ && windows_mic_capturer_->IsRunning()) {
+    if (windows_mic_capturer_->SwitchDevice(device_id)) {
+      result->Success();
+      return;
+    }
+    result->Error("SelectAudioInputFailed",
+                  "WASAPI switch failed for device id: " +
+                      SanitizeUtf8ForFlutter(device_id));
+    return;
+  }
+#endif
+
   char deviceName[256];
   char deviceGuid[256];
   int playout_devices = base_->audio_device_->RecordingDevices();
@@ -587,6 +656,11 @@ void FlutterMediaStream::MediaStreamDispose(
   vector<scoped_refptr<RTCAudioTrack>> audio_tracks = stream->audio_tracks();
 
   for (auto track : audio_tracks.std_vector()) {
+#ifdef _WIN32
+    if (track->id().std_string() == windows_mic_track_id_) {
+      StopWindowsMicrophoneCapturer();
+    }
+#endif
     stream->RemoveTrack(track);
     base_->local_tracks_.erase(track->id().std_string());
   }
@@ -643,6 +717,11 @@ void FlutterMediaStream::MediaStreamTrackDispose(
     auto audio_tracks = stream->audio_tracks();
     for (auto track : audio_tracks.std_vector()) {
       if (track->id().std_string() == track_id) {
+#ifdef _WIN32
+        if (track_id == windows_mic_track_id_) {
+          StopWindowsMicrophoneCapturer();
+        }
+#endif
         stream->RemoveTrack(track);
       }
     }
