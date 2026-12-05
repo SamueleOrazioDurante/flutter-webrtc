@@ -25,7 +25,7 @@ class MicrophoneCapturer {
   MicrophoneCapturer();
   ~MicrophoneCapturer();
 
-  // Empty device_id → default capture (eCommunications, then eConsole).
+  // Empty device_id → default capture (eConsole, then eCommunications).
   bool Start(const std::string& device_id, scoped_refptr<RTCAudioSource> source);
   bool SwitchDevice(const std::string& device_id);
   void Stop();

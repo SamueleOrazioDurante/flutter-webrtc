@@ -26,18 +26,12 @@ class CaptureProcessor final
                int num_frames,
                int /*buffer_size*/,
                float* buffer) override {
-#if defined(_WIN32)
-    (void)num_frames;
-    (void)buffer;
-    return;
-#else
     const flutter_webrtc_capture_handler_fn handler =
         g_handler.load(std::memory_order_acquire);
     if (handler == nullptr || buffer == nullptr || num_frames <= 0)
       return;
     handler(buffer, num_frames, sample_rate_hz_ > 0 ? sample_rate_hz_ : 48000,
             g_user_data.load(std::memory_order_acquire));
-#endif
   }
 
   void Reset(int new_rate) override {

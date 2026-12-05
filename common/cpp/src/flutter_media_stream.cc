@@ -2,6 +2,10 @@
 
 #include "flutter_utf8_sanitize.h"
 
+#include <algorithm>
+#include <cctype>
+#include <string>
+
 #ifdef _WIN32
 #include "microphone_capturer.h"
 #endif
@@ -242,15 +246,33 @@ void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
 
     char strPlayoutName[256];
     char strPlayoutGuid[256];
+    int preferred_playout = -1;
+    int non_chat_playout = -1;
     for (uint16_t i = 0; i < playout_devices; i++) {
       base_->audio_device_->PlayoutDeviceName(i, strPlayoutName,
                                               strPlayoutGuid);
-      if (deviceId != "" &&
-          deviceId ==
-              SanitizeDeviceIdFromAudioBuffers(strPlayoutName,
-                                               strPlayoutGuid)) {
-        base_->audio_device_->SetPlayoutDevice(i);
+      const std::string playout_id =
+          SanitizeDeviceIdFromAudioBuffers(strPlayoutName, strPlayoutGuid);
+      if (deviceId != "" && deviceId == playout_id) {
+        preferred_playout = i;
       }
+#ifdef _WIN32
+      std::string label_lower = strPlayoutName;
+      std::transform(
+          label_lower.begin(), label_lower.end(), label_lower.begin(),
+          [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+      if (label_lower.find("chat") == std::string::npos &&
+          non_chat_playout < 0) {
+        non_chat_playout = i;
+      }
+#endif
+    }
+    if (preferred_playout >= 0) {
+      base_->audio_device_->SetPlayoutDevice(
+          static_cast<uint16_t>(preferred_playout));
+    } else if (non_chat_playout >= 0) {
+      base_->audio_device_->SetPlayoutDevice(
+          static_cast<uint16_t>(non_chat_playout));
     }
 
     scoped_refptr<RTCAudioSource> source;
@@ -258,8 +280,8 @@ void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
     bool used_windows_capturer = false;
 
 #ifdef _WIN32
-    // WASAPI custom source keeps endpoint mix format (typically 48 kHz)
-    // instead of the ADM path that often muffles outbound mic audio.
+    // 48 kHz WASAPI custom source (ADM is often 16 kHz → NovyseAudio off).
+    // Opens eConsole + AudioCategory_Other.
     StopWindowsMicrophoneCapturer();
     windows_mic_source_ = base_->factory_->CreateAudioSource(
         "audio_input_wasapi", RTCAudioSource::SourceType::kCustom,

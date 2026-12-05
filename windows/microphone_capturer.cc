@@ -6,7 +6,7 @@
 
 #include <avrt.h>
 #include <mmdeviceapi.h>
-#include <functiondiscoverykeys_devpkey.h>
+#include <audioclient.h>
 #include <timeapi.h>
 
 #include <algorithm>
@@ -16,6 +16,11 @@
 
 namespace flutter_webrtc_plugin {
 namespace {
+
+// PKEY_Device_FriendlyName without functiondiscoverykeys_devpkey.h.
+constexpr PROPERTYKEY kPkeyDeviceFriendlyName = {
+    {0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}},
+    14};
 
 std::string WideToUtf8(const wchar_t* wide) {
   if (!wide) return {};
@@ -55,8 +60,9 @@ std::string DeviceFriendlyName(IMMDevice* device) {
   PROPVARIANT var;
   PropVariantInit(&var);
   std::string label;
-  if (SUCCEEDED(props->GetValue(PKEY_Device_FriendlyName, &var)) &&
-      var.vt == VT_LPWSTR && var.pwszVal) {
+  PROPERTYKEY key = kPkeyDeviceFriendlyName;
+  if (SUCCEEDED(props->GetValue(key, &var)) && var.vt == VT_LPWSTR &&
+      var.pwszVal) {
     label = WideToUtf8(var.pwszVal);
   }
   PropVariantClear(&var);
@@ -67,9 +73,9 @@ std::string DeviceFriendlyName(IMMDevice* device) {
 IMMDevice* DefaultCapture(IMMDeviceEnumerator* enumerator) {
   IMMDevice* device = nullptr;
   HRESULT hr =
-      enumerator->GetDefaultAudioEndpoint(eCapture, eCommunications, &device);
+      enumerator->GetDefaultAudioEndpoint(eCapture, eConsole, &device);
   if (FAILED(hr) || !device) {
-    hr = enumerator->GetDefaultAudioEndpoint(eCapture, eConsole, &device);
+    hr = enumerator->GetDefaultAudioEndpoint(eCapture, eCommunications, &device);
   }
   return SUCCEEDED(hr) ? device : nullptr;
 }
@@ -243,6 +249,17 @@ IAudioClient* MicrophoneCapturer::TryInitCapture(const std::string& device_id) {
                         reinterpret_cast<void**>(&client));
   device->Release();
   if (FAILED(hr) || !client) return nullptr;
+
+  // Other = no communications ducking. Must be set before Initialize.
+  if (IAudioClient2* client2 = nullptr;
+      SUCCEEDED(client->QueryInterface(IID_PPV_ARGS(&client2))) && client2) {
+    AudioClientProperties props = {};
+    props.cbSize = sizeof(props);
+    props.bIsOffload = FALSE;
+    props.eCategory = AudioCategory_Other;
+    client2->SetClientProperties(&props);
+    client2->Release();
+  }
 
   WAVEFORMATEX* fmt = nullptr;
   hr = client->GetMixFormat(&fmt);

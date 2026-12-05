@@ -62,7 +62,7 @@ class FlutterMediaStream {
   FlutterWebRTCBase* base_;
 
 #ifdef _WIN32
-  // Custom WASAPI mic path — bypasses ADM recording on Windows.
+  // Custom WASAPI mic @ 48 kHz (ADM is often 16 kHz). Uses eConsole.
   std::unique_ptr<MicrophoneCapturer> windows_mic_capturer_;
   scoped_refptr<RTCAudioSource> windows_mic_source_;
   std::string windows_mic_track_id_;

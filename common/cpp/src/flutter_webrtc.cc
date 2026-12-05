@@ -3,6 +3,10 @@
 
 #include "flutter_webrtc/flutter_web_r_t_c_plugin.h"
 
+#ifdef _WIN32
+#include "windows_audio_role.h"
+#endif
+
 namespace flutter_webrtc_plugin {
 
 static EventChannelProxy* eventChannelProxy = nullptr;
@@ -20,7 +24,12 @@ FlutterWebRTC::FlutterWebRTC(FlutterWebRTCPlugin* plugin)
       FlutterFrameCryptor::FlutterFrameCryptor(this),
       FlutterDataPacketCryptor::FlutterDataPacketCryptor(this) {}
 
-FlutterWebRTC::~FlutterWebRTC() {}
+FlutterWebRTC::~FlutterWebRTC() {
+#ifdef _WIN32
+  // Leave OS communications defaults as we found them.
+  SetWindowsAudioDeviceRole(WindowsAudioDeviceRole::kCommunications);
+#endif
+}
 
 void FlutterWebRTC::HandleMethodCall(
     const MethodCallProxy& method_call,
@@ -34,6 +43,25 @@ void FlutterWebRTC::HandleMethodCall(
       RTCLoggingSeverity severity = str2LogSeverity(severityStr);
       initLoggerCallback(severity);
     }
+#ifdef _WIN32
+    // Apply before factory/ADM init so playout/record see Console endpoints.
+    // windowsAudioDeviceRole: "console" (default) | "communications"
+    {
+      const std::string role = findString(options, "windowsAudioDeviceRole");
+      std::string err;
+      const bool use_console = role.empty() || role == "console";
+      const bool ok =
+          use_console
+              ? SetWindowsAudioDeviceRole(WindowsAudioDeviceRole::kConsole,
+                                          &err)
+              : SetWindowsAudioDeviceRole(
+                    WindowsAudioDeviceRole::kCommunications, &err);
+      if (!ok) {
+        result->Error("windowsAudioDeviceRoleFailed", err);
+        return;
+      }
+    }
+#endif
     // The field trials `enableWARP` and `zeroPlayoutDelay` turn on are read
     // when the peer connection factory is created, so the factory is built
     // here rather than in the constructor.
