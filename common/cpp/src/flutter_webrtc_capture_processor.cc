@@ -6,16 +6,6 @@
 #include "flutter_webrtc/flutter_web_r_t_c_plugin.h"
 #include "rtc_audio_processing.h"
 
-// The plugin is built with hidden visibility: the hook is the only exported
-// symbol.
-#if defined(_WIN32)
-#define FLUTTER_CAPTURE_EXPORT __declspec(dllexport)
-#elif defined(__GNUC__)
-#define FLUTTER_CAPTURE_EXPORT __attribute__((visibility("default")))
-#else
-#define FLUTTER_CAPTURE_EXPORT
-#endif
-
 #if defined(_WIN32) || defined(__linux__)
 
 namespace flutter_webrtc_plugin {
@@ -79,7 +69,7 @@ void FlutterCaptureProcessorAttach(libwebrtc::RTCAudioProcessing* module) {
 
 }  // namespace flutter_webrtc_plugin
 
-extern "C" FLUTTER_CAPTURE_EXPORT int32_t
+extern "C" FLUTTER_WEBRTC_CAPTURE_EXPORT int32_t
 flutter_webrtc_set_capture_handler(flutter_webrtc_capture_handler_fn handler,
                                    void* user_data) {
   flutter_webrtc_plugin::g_user_data.store(user_data,
@@ -96,7 +86,7 @@ flutter_webrtc_set_capture_handler(flutter_webrtc_capture_handler_fn handler,
 
 #else
 
-extern "C" FLUTTER_CAPTURE_EXPORT int32_t
+extern "C" FLUTTER_WEBRTC_CAPTURE_EXPORT int32_t
 flutter_webrtc_set_capture_handler(flutter_webrtc_capture_handler_fn handler,
                                    void* user_data) {
   (void)handler;

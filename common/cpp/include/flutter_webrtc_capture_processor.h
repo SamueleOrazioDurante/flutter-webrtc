@@ -10,6 +10,14 @@
 // allocate, lock or block. `samples` is one deinterleaved plane (float S16),
 // valid for `num_frames`, and is encoded as soon as the handler returns.
 
+#if defined(_WIN32)
+#define FLUTTER_WEBRTC_CAPTURE_EXPORT __declspec(dllexport)
+#elif defined(__GNUC__)
+#define FLUTTER_WEBRTC_CAPTURE_EXPORT __attribute__((visibility("default")))
+#else
+#define FLUTTER_WEBRTC_CAPTURE_EXPORT
+#endif
+
 #ifdef __cplusplus
 namespace libwebrtc {
 class RTCAudioProcessing;
@@ -32,7 +40,7 @@ typedef void (*flutter_webrtc_capture_handler_fn)(float* samples,
 // Registers `handler`; NULL removes the node. Returns 0 when installed, 1 when
 // stored for the first peer connection, -1 when the platform has no hook and -2
 // when libwebrtc's audio processing module could not be reached.
-int32_t flutter_webrtc_set_capture_handler(
+FLUTTER_WEBRTC_CAPTURE_EXPORT int32_t flutter_webrtc_set_capture_handler(
     flutter_webrtc_capture_handler_fn handler,
     void* user_data);
 
