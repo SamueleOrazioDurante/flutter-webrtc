@@ -27,6 +27,13 @@ namespace flutter_webrtc_plugin {
 // Internal: called by FlutterWebRTCBase when it creates the audio processing
 // module.
 void FlutterCaptureProcessorAttach(libwebrtc::RTCAudioProcessing* module);
+
+// Run the installed capture handler at |sample_rate_hz| (float S16 mono).
+// On Windows this is the only path into the filter: MicrophoneCapturer calls
+// it at 48 kHz before CaptureFrame. Linux uses APM capture post-processing.
+void FlutterCaptureProcessorApplyFrame(float* samples,
+                                       int32_t num_frames,
+                                       int32_t sample_rate_hz);
 }  // namespace flutter_webrtc_plugin
 
 extern "C" {

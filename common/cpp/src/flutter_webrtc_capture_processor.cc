@@ -26,15 +26,23 @@ class CaptureProcessor final
                int num_frames,
                int /*buffer_size*/,
                float* buffer) override {
+#if defined(_WIN32)
+    (void)num_frames;
+    (void)buffer;
+    return;
+#else
     const flutter_webrtc_capture_handler_fn handler =
         g_handler.load(std::memory_order_acquire);
     if (handler == nullptr || buffer == nullptr || num_frames <= 0)
       return;
     handler(buffer, num_frames, sample_rate_hz_ > 0 ? sample_rate_hz_ : 48000,
             g_user_data.load(std::memory_order_acquire));
+#endif
   }
 
-  void Reset(int /*new_rate*/) override {}
+  void Reset(int new_rate) override {
+    if (new_rate > 0) sample_rate_hz_ = new_rate;
+  }
 
   void Release() override {}
 
@@ -54,9 +62,16 @@ void Apply(std::unique_lock<std::mutex>& lock) {
   if (!g_module)
     return;
   lock.unlock();
+#if defined(_WIN32)
+  // Always install the no-op processor (see Process). Never pass nullptr:
+  // some libwebrtc builds assume a non-null capture post-processing slot
+  // once audio send is active.
+  g_module->SetCapturePostProcessing(&g_processor);
+#else
   g_module->SetCapturePostProcessing(
       g_handler.load(std::memory_order_acquire) != nullptr ? &g_processor
                                                            : nullptr);
+#endif
 }
 
 }  // namespace
@@ -65,6 +80,16 @@ void FlutterCaptureProcessorAttach(libwebrtc::RTCAudioProcessing* module) {
   std::unique_lock<std::mutex> lock(g_module_mutex);
   g_module = module;
   Apply(lock);
+}
+
+void FlutterCaptureProcessorApplyFrame(float* samples,
+                                       int32_t num_frames,
+                                       int32_t sample_rate_hz) {
+  const flutter_webrtc_capture_handler_fn handler =
+      g_handler.load(std::memory_order_acquire);
+  if (handler == nullptr || samples == nullptr || num_frames <= 0) return;
+  handler(samples, num_frames, sample_rate_hz,
+          g_user_data.load(std::memory_order_acquire));
 }
 
 }  // namespace flutter_webrtc_plugin
@@ -85,6 +110,16 @@ flutter_webrtc_set_capture_handler(flutter_webrtc_capture_handler_fn handler,
 }
 
 #else
+
+namespace flutter_webrtc_plugin {
+
+void FlutterCaptureProcessorAttach(libwebrtc::RTCAudioProcessing* /*module*/) {}
+
+void FlutterCaptureProcessorApplyFrame(float* /*samples*/,
+                                       int32_t /*num_frames*/,
+                                       int32_t /*sample_rate_hz*/) {}
+
+}  // namespace flutter_webrtc_plugin
 
 extern "C" FLUTTER_WEBRTC_CAPTURE_EXPORT int32_t
 flutter_webrtc_set_capture_handler(flutter_webrtc_capture_handler_fn handler,

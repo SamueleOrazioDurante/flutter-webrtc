@@ -2,6 +2,8 @@
 
 #include "microphone_capturer.h"
 
+#include "flutter_webrtc_capture_processor.h"
+
 #include <avrt.h>
 #include <mmdeviceapi.h>
 #include <functiondiscoverykeys_devpkey.h>
@@ -182,6 +184,10 @@ bool MicrophoneCapturer::Start(const std::string& device_id,
   capture_sample_rate_ = static_cast<int>(mix_format_->nSamplesPerSec);
   out_sample_rate_ = 48000;
   out_channels_ = 1;
+  if (capture_sample_rate_ < 8000) {
+    ReleaseCapture();
+    return false;
+  }
 
   const size_t frames_per_10ms =
       static_cast<size_t>(capture_sample_rate_) / 100;
@@ -358,6 +364,7 @@ void MicrophoneCapturer::FeederThread() {
       capture_rate > 0 ? static_cast<double>(capture_rate) / out_rate : 1.0;
 
   std::vector<int16_t> feed(frames_per_10ms, int16_t{0});
+  std::vector<float> float_feed(frames_per_10ms, 0.0f);
   bool prebuffering = true;
   double read_pos = 0.0;
 
@@ -439,6 +446,18 @@ void MicrophoneCapturer::FeederThread() {
     }
 
     if (source_) {
+      // Same float-S16 format as APM capture post-processing (Linux ADM path).
+      for (size_t i = 0; i < frames_per_10ms; ++i) {
+        float_feed[i] = static_cast<float>(feed[i]);
+      }
+      FlutterCaptureProcessorApplyFrame(float_feed.data(),
+                                        static_cast<int32_t>(frames_per_10ms),
+                                        out_rate);
+      for (size_t i = 0; i < frames_per_10ms; ++i) {
+        const float v = float_feed[i];
+        feed[i] = static_cast<int16_t>(
+            v < -32768.0f ? -32768.0f : (v > 32767.0f ? 32767.0f : v));
+      }
       source_->CaptureFrame(feed.data(), 16, out_rate, /*channels=*/1,
                             frames_per_10ms);
       total_frames_del += static_cast<int64_t>(frames_per_10ms);
