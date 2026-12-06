@@ -4,7 +4,11 @@
 #include "task_runner.h"
 
 #include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <stdexcept>
+#include <string>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -16,6 +20,41 @@
 namespace flutter_webrtc_plugin {
 
 namespace {
+
+#ifdef __linux__
+bool IsWaylandSession() {
+  const char* session_type = std::getenv("XDG_SESSION_TYPE");
+  const char* wayland_display = std::getenv("WAYLAND_DISPLAY");
+  return (session_type != nullptr &&
+          std::strncmp(session_type, "wayland", 7) == 0) ||
+         (wayland_display != nullptr && wayland_display[0] != '\0');
+}
+
+// On Wayland the portal picks the source. RTCDesktopDeviceImpl reads only the
+// source type and id from the MediaSource it is given; this placeholder
+// carries those two values so getDisplayMedia does not have to build a desktop
+// media list, whose ScreenCast session would show a second portal picker
+// before the capture's own one.
+class WaylandPlaceholderSource : public MediaSource {
+ public:
+  WaylandPlaceholderSource(DesktopType type, int64_t source_id)
+      : source_id_(source_id), type_(type) {}
+
+  string id() const override { return std::to_string(source_id_); }
+  string name() const override { return "Screen"; }
+  portable::vector<unsigned char> thumbnail() const override {
+    return portable::vector<unsigned char>();
+  }
+  DesktopType type() const override { return type_; }
+  bool UpdateThumbnail() override { return false; }
+
+ private:
+  // RTCDesktopDeviceImpl reads MediaSourceImpl's source.id at offset 8, right
+  // after the vtable pointer. Keep the id first to match that layout.
+  int64_t source_id_;
+  DesktopType type_;
+};
+#endif
 
 // Waits, for a bounded time, until `capturer` holds the only reference left,
 // so that the capturer is destroyed on the calling thread when this returns
@@ -574,6 +613,16 @@ void FlutterScreenCapture::GetDisplayMedia(
   }
 
   scoped_refptr<MediaSource> source = FindSource(source_id);
+
+#ifdef __linux__
+  // The Wayland portal is the source picker. Building the desktop media list
+  // just to obtain a MediaSource opens an extra ScreenCast session and shows
+  // an extra picker, so hand the capturer a placeholder instead.
+  if (!source.get() && source_id == "0" && IsWaylandSession()) {
+    source = new RefCountedObject<WaylandPlaceholderSource>(
+        DesktopType::kScreen, /*source_id=*/1);
+  }
+#endif
 
 #ifdef __linux__
   // If the caller didn't specify a source (source_id == "0"), fall back to
